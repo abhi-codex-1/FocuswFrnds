@@ -50,7 +50,7 @@ export function App() {
   const account = useAccount();
   const [theme, toggleTheme] = useTheme();
   const { user } = account;
-  const { room, waiting, offline, notice, enter, sit, say, ahead, act, manage, leave, voice: voiceLine } = useRoom(account.token);
+  const { room, waiting, offline, notice, waking, enter, sit, say, ahead, act, manage, leave, voice: voiceLine } = useRoom(account.token);
   const entered = room !== null;
   const me = room?.people.find((p) => p.id === room.me);
   const [invited, setInvited] = useState(invitedTo);
@@ -343,7 +343,7 @@ export function App() {
               : !user ? <Auth account={account} invited={invited} notice={account.broken ?? notice} mode={authMode} onMode={setAuthMode} />
               : account.recovering ? <NewPassword account={account} />
               : waiting ? <Waiting {...waiting} offline={offline} onCancel={() => leave()} />
-              : <Welcome user={user} ready={!!screenEl} invited={invited} notice={signOutProblem ?? notice} onEnter={onEnter}
+              : <Welcome user={user} ready={!!screenEl} waking={waking} invited={invited} notice={signOutProblem ?? notice} onEnter={onEnter}
                   onDecline={() => { setInvited(null); history.replaceState(null, '', '/'); }} />}
           </Landing>
         )}

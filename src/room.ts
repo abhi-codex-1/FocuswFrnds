@@ -37,6 +37,8 @@ interface RoomHandle {
   offline: boolean;
   /** Why you were put back at the entrance. */
   notice: string | null;
+  /** Opening or joining is waiting for the server to wake up (free hosting sleeps when unused). */
+  waking: boolean;
   /** Opens a new room, or asks to join one. */
   enter(code: string | null): Promise<string | null>;
   sit(seat: string): Promise<string | null>;
@@ -58,6 +60,7 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
   const [offline, setOffline] = useState(false);
   const [ahead, setAhead] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [waking, setWaking] = useState(false);
   const socket = useRef<Socket<ToClient, ToServer> | null>(null);
   const session = useRef<{ code: string } | null>(null);
   const voiceEars = useRef<Parameters<VoiceLine['listen']>[0]>(null);
@@ -125,7 +128,9 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
   const enter = useCallback(async (code: string | null): Promise<string | null> => {
     setNotice(null);
     const mine = line();
-    const s = mine.timeout(8000);
+    // Not connected yet: the server may be asleep, and waking it takes up to a minute.
+    const s = mine.timeout(mine.connected ? 8000 : 75_000);
+    const slow = setTimeout(() => !mine.connected && setWaking(true), 2500);
     let r: Reply<{ room?: RoomState; waiting?: string }>;
     try {
       r = code === null ? await s.emitWithAck('create') : await s.emitWithAck('join', code);
@@ -134,6 +139,9 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
       if (socket.current !== mine) return null;
       out(null);
       return OFFLINE;
+    } finally {
+      clearTimeout(slow);
+      setWaking(false);
     }
     if (!r.ok) return r.error;
     const at = r.room?.code ?? code!;
@@ -179,5 +187,5 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
     },
   }), []);
 
-  return { room, waiting, offline, notice, enter, sit, say, ahead, act, manage, leave, voice };
+  return { room, waiting, offline, notice, waking, enter, sit, say, ahead, act, manage, leave, voice };
 }

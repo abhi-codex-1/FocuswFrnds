@@ -246,6 +246,8 @@ export function NewPassword({ account }: { account: AccountHandle }) {
 interface WelcomeProps {
   user: User;
   ready: boolean;
+  /** Waiting for the server to wake up. */
+  waking: boolean;
   /** Room code from an invite link. */
   invited: string | null;
   notice: string | null;
@@ -254,7 +256,7 @@ interface WelcomeProps {
   onDecline(): void;
 }
 
-export function Welcome({ user, ready, invited, notice, onEnter, onDecline }: WelcomeProps) {
+export function Welcome({ user, ready, waking, invited, notice, onEnter, onDecline }: WelcomeProps) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -292,6 +294,12 @@ export function Welcome({ user, ready, invited, notice, onEnter, onDecline }: We
           </>
         )}
       </div>
+      <p role="status" className={waking ? 'mt-4 flex max-w-md items-center gap-2 text-sm text-cream/80' : 'sr-only'}>
+        {waking && <>
+          <span className="size-2 shrink-0 animate-pulse rounded-full bg-gold" />
+          Waking up the server. After a quiet spell this takes up to a minute.
+        </>}
+      </p>
     </Entrance>
   );
 }
