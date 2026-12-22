@@ -1,7 +1,45 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LIMITS, type Message, type Person, type RoomState } from '../../shared/protocol';
 import { HALL, hall, parseSeat } from '../hall/layout';
+import type { VoiceState } from '../voice';
 import { primary, quiet } from './Panel';
+
+function MicIcon({ off, className = 'size-5' }: { off?: boolean; className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+      {off && <path d="M4 4l16 16" />}
+    </svg>
+  );
+}
+
+/** Mic on or off. With it off, holding Space talks for as long as it's held. */
+export function MicButton({ voice, me }: { voice: VoiceState; me: string }) {
+  const { open, sending, blocked, speaking, toggle } = voice;
+  const [tip, setTip] = useState<'show' | 'done' | null>(null);
+  useEffect(() => {
+    if (!sending || tip) return;
+    setTip('show');
+    setTimeout(() => setTip('done'), 9000);
+  }, [sending, tip]);
+  const loud = speaking.has(me);
+  return (
+    <span className="flex items-center gap-2">
+      <button aria-pressed={open} aria-label={open ? 'Turn mic off' : 'Turn mic on'} disabled={!!blocked} onClick={toggle}
+        title={blocked ?? (open ? 'Turn mic off' : 'Turn mic on, or hold Space to talk')}
+        className={`grid size-10 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow] disabled:opacity-40 ${
+          sending ? 'bg-gold text-on-accent' : 'bg-cream/10 text-cream hover:bg-cream/20'} ${loud ? 'ring-4 ring-gold/45' : ''}`}>
+        <MicIcon off={!sending} />
+      </button>
+      <span role="status" className="whitespace-nowrap text-cream/80">
+        {blocked ?? (sending ? (open ? 'Mic on' : 'Talking') : 'Mic off')}
+        {!blocked && !sending && <span className="text-cream/60 max-sm:hidden"> · hold Space to talk</span>}
+      </span>
+      {tip === 'show' && <span className="text-cream/70 max-md:hidden">Tip: wear headphones, so friends don't hear the video twice.</span>}
+    </span>
+  );
+}
 
 export function RoomHeader({ room, offline, admin, onLeave }: { room: RoomState; offline: boolean; admin: boolean; onLeave(): void }) {
   const [copied, setCopied] = useState(false);
@@ -44,18 +82,21 @@ function place(p: Person): string {
 
 const small = 'h-8 shrink-0 rounded-lg bg-cream/10 px-2.5 text-xs font-semibold hover:bg-cream/20';
 
-interface PeopleProps { people: Person[]; me: string; host: string; onVisit(p: Person): void }
+interface PeopleProps { people: Person[]; me: string; host: string; speaking: Set<string>; onVisit(p: Person): void }
 
-export function People({ people, me, host, onVisit }: PeopleProps) {
+export function People({ people, me, host, speaking, onVisit }: PeopleProps) {
   return (
     <ul className="p-3">
       {people.map((p) => (
         <li key={p.id} className={`flex items-center gap-3 rounded-lg p-2 ${p.online ? '' : 'opacity-50'}`}>
-          <span className={`font-display grid size-9 shrink-0 place-items-center rounded-full text-xl font-extrabold text-on-accent ${p.id === me ? 'bg-gold' : 'bg-mint'}`}>
+          <span className={`font-display grid size-9 shrink-0 place-items-center rounded-full text-xl font-extrabold text-on-accent transition-shadow ${p.id === me ? 'bg-gold' : 'bg-mint'} ${
+            speaking.has(p.id) ? 'ring-3 ring-gold ring-offset-2 ring-offset-panel' : ''}`}>
             {[...p.name][0].toUpperCase()}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold">{p.name}{p.id === me && ' (you)'}{p.id === host && <span className="font-normal text-gold"> admin</span>}{p.muted && <span className="font-normal text-cream/70"> muted</span>}</span>
+            <span className="block truncate text-sm font-semibold">{p.name}{p.id === me && ' (you)'}{p.id === host && <span className="font-normal text-gold"> admin</span>}{p.muted && <span className="font-normal text-cream/70"> muted</span>}
+              {p.mic && <MicIcon className="ml-1.5 inline size-3.5 align-[-2px] text-gold" />}
+              {p.mic && <span className="sr-only">{speaking.has(p.id) ? ', talking' : ', mic on'}</span>}</span>
             <span className="block truncate text-xs text-cream/70">{place(p)}</span>
           </span>
           {p.id !== me && p.seat && <button className={small} onClick={() => onVisit(p)}>Sit near</button>}

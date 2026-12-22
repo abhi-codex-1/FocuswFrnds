@@ -7,13 +7,14 @@ import { HallView, ZOOM, type Hover, type Quality, type SectionSide, type ViewMo
 import { useAccount } from './account';
 import { useTheme } from './theme';
 import { useRoom } from './room';
+import { useVoice } from './voice';
 import { BigScreen, type Showing } from './screen/BigScreen';
 import { answer, newQuiz, nextQuestion, type Quiz } from './screen/quiz';
 import { advance, chime, wakeAudio, type Timer } from './screen/timer';
 import { AdminPanel } from './ui/AdminPanel';
 import { Auth, Landing, NewPassword, Opening, Waiting, Welcome, type AuthMode } from './ui/Entrance';
 import { Card, primary, Programme, quiet, SeatPicker } from './ui/Panel';
-import { Chat, People, RoomHeader } from './ui/RoomPanel';
+import { Chat, MicButton, People, RoomHeader } from './ui/RoomPanel';
 import { ThemeToggle } from './ui/ThemeToggle';
 
 type Tab = 'hall' | 'chat' | 'people' | 'admin';
@@ -49,7 +50,7 @@ export function App() {
   const account = useAccount();
   const [theme, toggleTheme] = useTheme();
   const { user } = account;
-  const { room, waiting, offline, notice, enter, sit, say, ahead, act, manage, leave } = useRoom(account.token);
+  const { room, waiting, offline, notice, enter, sit, say, ahead, act, manage, leave, voice: voiceLine } = useRoom(account.token);
   const entered = room !== null;
   const me = room?.people.find((p) => p.id === room.me);
   const [invited, setInvited] = useState(invitedTo);
@@ -87,6 +88,7 @@ export function App() {
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [practising, setPractising] = useState(false);
   const show: Showing = practising ? 'quiz' : stage.show;
+  const voice = useVoice(room, stage, voiceLine, offline);
   const change = (a: Action) => void act(a).then(setRefused);
   const rule = (a: Manage) => void manage(a).then(setRefused);
 
@@ -215,6 +217,37 @@ export function App() {
     if (user === null && inside) leave('You signed out.');
   }, [user, inside]);
 
+  // Glows round the seats of whoever is talking.
+  const talking = room ? room.people.filter((p) => voice.speaking.has(p.id) && p.seat).map((p) => p.seat!).sort().join(' ') : '';
+  useEffect(() => {
+    view.current?.setTalking(talking ? talking.split(' ').flatMap((c) => parseSeat(c) ?? []) : []);
+  }, [talking, screenEl]);
+
+  // Push to talk: hold Space, anywhere but a text box.
+  useEffect(() => {
+    if (!entered) return;
+    const typing = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest('input, textarea, select, [contenteditable]');
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || typing(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault(); // not a click on whatever button has focus, nor a scroll
+      if (!e.repeat) voice.hold(true);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      if (!typing(e)) e.preventDefault();
+      voice.hold(false);
+    };
+    const away = () => voice.hold(false);
+    addEventListener('keydown', down);
+    addEventListener('keyup', up);
+    addEventListener('blur', away);
+    return () => {
+      removeEventListener('keydown', down);
+      removeEventListener('keyup', up);
+      removeEventListener('blur', away);
+    };
+  }, [entered, voice.hold]);
+
   const others = JSON.stringify(room?.people.filter((p) => p.id !== room.me && p.seat).map((p) => [p.seat, p.name]) ?? []);
   useLayoutEffect(() => {
     const list = (JSON.parse(others) as [string, string][]).flatMap(([code, name]) => {
@@ -320,6 +353,8 @@ export function App() {
       {entered && (
         <>
           <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-t border-cream/10 bg-panel px-4 py-2 text-sm lg:col-start-1">
+            <MicButton voice={voice} me={room.me} />
+            {voice.problem && <p role="alert" className="text-warn">{voice.problem}</p>}
             {behind && show === 'video' && video && (
               <span className="flex items-center gap-3">
                 <span className="text-gold">You're paused. The room is still watching.</span>
@@ -386,7 +421,7 @@ export function App() {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
             {tab === 'chat' && panel && <Chat messages={room.messages} me={room.me} closed={noChat} onSay={say} />}
-            {tab === 'people' && <People people={room.people} me={room.me} host={stage.host} onVisit={visit} />}
+            {tab === 'people' && <People people={room.people} me={room.me} host={stage.host} speaking={voice.speaking} onVisit={visit} />}
             {tab === 'admin' && admin && <AdminPanel room={room} onManage={rule} />}
             {/* Hidden, not removed, so a half-typed link survives a look at the chat. */}
             <div className={tab === 'hall' ? '' : 'hidden'}>

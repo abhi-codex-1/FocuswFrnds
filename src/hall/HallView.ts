@@ -222,6 +222,12 @@ export class HallView {
     this.name = name;
   }
 
+  /** Glows round the seats of the people talking. */
+  setTalking(seats: Seat[]): void {
+    this.model.setTalking(new Set(seats));
+    this.repaint();
+  }
+
   setOthers(others: Sitter[]): void {
     this.others = others;
     this.seatPeople();

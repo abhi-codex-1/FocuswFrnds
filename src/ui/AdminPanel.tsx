@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Manage, RoomState } from '../../shared/protocol';
-import type { Lights } from '../../shared/stage';
+import type { Lights, Voice } from '../../shared/stage';
 import { Card, primary } from './Panel';
 
 interface Props { room: RoomState; onManage(a: Manage): void }
@@ -13,6 +13,12 @@ const LIGHTS: { id: Lights; label: string }[] = [
   { id: 'auto', label: 'Auto' },
   { id: 'up', label: 'On' },
   { id: 'down', label: 'Off' },
+];
+
+const VOICES: { id: Voice; label: string }[] = [
+  { id: 'everyone', label: 'Everyone' },
+  { id: 'admin', label: 'Only me' },
+  { id: 'off', label: 'Nobody' },
 ];
 
 /** Everything only the admin can do. The server checks every one of these again. */
@@ -43,14 +49,19 @@ export function AdminPanel({ room, onManage }: Props) {
       <Card>
         <Title>Hall lights</Title>
         <p className="mt-1 text-sm text-cream/70">Changes them for the whole room. Auto dims them when something is on.</p>
-        <div role="radiogroup" aria-label="Hall lights" className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-ink p-1">
-          {LIGHTS.map((l) => (
-            <button key={l.id} role="radio" aria-checked={stage.lights === l.id} onClick={() => onManage({ do: 'lights', lights: l.id })}
-              className={`h-9 rounded-lg text-sm font-semibold transition-colors ${stage.lights === l.id ? 'bg-velvet text-white' : 'text-cream/75 hover:text-cream'}`}>
-              {l.label}
-            </button>
-          ))}
-        </div>
+        <Choice label="Hall lights" options={LIGHTS} value={stage.lights} onPick={(lights) => onManage({ do: 'lights', lights })} />
+      </Card>
+
+      <Card>
+        <Title>Voice</Title>
+        <p className="mt-1 text-sm text-cream/70">Who can talk. Everyone's mic starts off until they turn it on.</p>
+        <Choice label="Who can talk" options={VOICES} value={stage.voice} onPick={(voice) => onManage({ do: 'voice', voice })} />
+        <Switch label="Close mics during focus rounds, except mine" on={stage.quietFocus} onChange={(on) => onManage({ do: 'quietFocus', on })} />
+        {others.some((p) => p.mic) && (
+          <button className={`${plain} mt-3`} onClick={() => onManage({ do: 'hush' })}>
+            Turn off every mic ({others.filter((p) => p.mic).length} on)
+          </button>
+        )}
       </Card>
 
       <Card>
@@ -67,10 +78,11 @@ export function AdminPanel({ room, onManage }: Props) {
             <li key={p.id}>
               <p className="truncate text-sm font-semibold">
                 {p.name}
-                {(p.muted || !p.online) && <span className="font-normal text-cream/70"> {[p.muted && 'muted', !p.online && 'reconnecting'].filter(Boolean).join(', ')}</span>}
+                {(p.muted || !p.online || p.mic) && <span className="font-normal text-cream/70"> {[p.muted && 'muted', p.mic && 'mic on', !p.online && 'reconnecting'].filter(Boolean).join(', ')}</span>}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
-                <button className={plain} onClick={() => onManage({ do: p.muted ? 'unmute' : 'mute', id: p.id })}>{p.muted ? 'Unmute' : 'Mute'}</button>
+                <button className={plain} title={p.muted ? 'Let them chat and talk again' : 'Stop them chatting and talking'}
+                  onClick={() => onManage({ do: p.muted ? 'unmute' : 'mute', id: p.id })}>{p.muted ? 'Unmute' : 'Mute'}</button>
                 {p.online && <Sure ask="Give up admin?" className={plain} onSure={() => onManage({ do: 'admin', id: p.id })}>Make admin</Sure>}
                 <Sure ask={`Remove ${p.name}?`} className={plain} onSure={() => onManage({ do: 'remove', id: p.id })}>Remove</Sure>
               </div>
@@ -97,6 +109,19 @@ export function AdminPanel({ room, onManage }: Props) {
         <Sure ask="End it for everyone?" className={`${primary} w-full bg-velvet! text-white! hover:bg-[#b92a3a]!`} onSure={() => onManage({ do: 'end' })}>End room</Sure>
       </div>
     </>
+  );
+}
+
+function Choice<T extends string>({ label, options, value, onPick }: { label: string; options: { id: T; label: string }[]; value: T; onPick(v: T): void }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="mt-3 grid grid-cols-3 gap-1 rounded-xl bg-ink p-1">
+      {options.map((o) => (
+        <button key={o.id} role="radio" aria-checked={value === o.id} onClick={() => onPick(o.id)}
+          className={`h-9 rounded-lg text-sm font-semibold transition-colors ${value === o.id ? 'bg-velvet text-white' : 'text-cream/75 hover:text-cream'}`}>
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 

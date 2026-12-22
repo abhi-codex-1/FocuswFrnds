@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
 import type { Action, Stage } from '../shared/stage';
 import { SERVER } from './server';
-import { LIMITS, type Door, type Manage, type Message, type Person, type Reply, type RoomState, type ToClient, type ToServer } from '../shared/protocol';
+import { LIMITS, type Door, type Manage, type Message, type Person, type Reply, type RoomState, type Signal, type ToClient, type ToServer } from '../shared/protocol';
 
 /** Asks the server the time a few times and trusts the quickest answer. */
 async function measureClock(s: Socket<ToClient, ToServer>): Promise<number | null> {
@@ -21,6 +21,13 @@ async function measureClock(s: Socket<ToClient, ToServer>): Promise<number | nul
 }
 
 const OFFLINE = "Couldn't reach the server. Check your connection and try again.";
+
+/** What voice needs from the room's connection. */
+export interface VoiceLine {
+  send(to: string, s: Signal): void;
+  mic(on: boolean): void;
+  listen(on: { signal(from: string, s: Signal): void; hush(): void } | null): void;
+}
 
 interface RoomHandle {
   room: RoomState | null;
@@ -41,6 +48,7 @@ interface RoomHandle {
   manage(a: Manage): Promise<string | null>;
   /** Back to the entrance, saying why if `why` is given. */
   leave(why?: string): void;
+  voice: VoiceLine;
 }
 
 /** `token` gives a current sign-in token, which the room server checks on every connection. */
@@ -52,6 +60,7 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
   const [notice, setNotice] = useState<string | null>(null);
   const socket = useRef<Socket<ToClient, ToServer> | null>(null);
   const session = useRef<{ code: string } | null>(null);
+  const voiceEars = useRef<Parameters<VoiceLine['listen']>[0]>(null);
 
   const out = useCallback((why: string | null) => {
     session.current = null;
@@ -80,6 +89,8 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
     s.on('stage', (stage: Stage) => setRoom((r) => r && { ...r, stage }));
     s.on('door', (door: Door | null) => setRoom((r) => r && { ...r, door }));
     s.on('admitted', (r) => settle({ room: r }, r.code));
+    s.on('signal', (from, sig) => voiceEars.current?.signal(from, sig));
+    s.on('hush', () => voiceEars.current?.hush());
     s.on('out', out);
     s.on('disconnect', (why) => {
       if (!session.current) return;
@@ -160,5 +171,13 @@ export function useRoom(token: () => Promise<string | null>): RoomHandle {
     out(why ?? null);
   }, [out]);
 
-  return { room, waiting, offline, notice, enter, sit, say, ahead, act, manage, leave };
+  const voice = useMemo<VoiceLine>(() => ({
+    send: (to, s) => void (socket.current?.connected && socket.current.emit('signal', to, s)),
+    mic: (on) => void (socket.current?.connected && socket.current.emit('mic', on)),
+    listen: (on) => {
+      voiceEars.current = on;
+    },
+  }), []);
+
+  return { room, waiting, offline, notice, enter, sit, say, ahead, act, manage, leave, voice };
 }

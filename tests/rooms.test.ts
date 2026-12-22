@@ -347,3 +347,82 @@ test('ending the room sends everyone out, waiting or not', async () => {
   assert.match((await all)[0], /You ended/);
   assert.match(failed(await join(b, code, 'Ben')), /no open room/);
 });
+
+/** The next people list where this check holds. */
+const peopleWhere = (c: Client, ok: (p: Person[]) => boolean) =>
+  new Promise<Person[]>((r) => {
+    const f = (p: Person[]) => {
+      if (!ok(p)) return;
+      c.off('people', f);
+      r(p);
+    };
+    c.on('people', f);
+  });
+
+test('voice setup messages reach only the person they are for, in the same room', async () => {
+  const a = client(), b = client(), c = client(), d = client();
+  const { code, me: asha } = await create(a, 'Asha');
+  const ben = room(await join(b, code, 'Ben')).me;
+  const cy = room(await join(c, code, 'Cy')).me;
+  const elsewhere = (await create(d, 'Dev')).me;
+  const got: [string, unknown][] = [];
+  c.on('signal', (from, s) => void got.push([from, s]));
+  d.on('signal', (from, s) => void got.push([from, s]));
+  const toBen = new Promise((r) => b.once('signal', (from, s) => r([from, s])));
+  a.emit('signal', ben, { kind: 'offer', sdp: 'v=0', extra: 'dropped' } as never);
+  a.emit('signal', elsewhere, { kind: 'hello' });
+  a.emit('signal', cy, { kind: 'nonsense' } as never);
+  a.emit('signal', cy, { kind: 'offer', sdp: 'x'.repeat(20_001) });
+  assert.deepEqual(await toBen, [asha, { kind: 'offer', sdp: 'v=0' }], 'from Asha, with only the known parts');
+  await wait(80);
+  assert.deepEqual(got, [], 'nothing for other rooms, and nothing malformed');
+});
+
+test('mics follow the admin: mute, nobody, only me, and quiet focus rounds', async () => {
+  const a = client(), b = client();
+  const { code } = await create(a, 'Asha');
+  const ben = room(await join(b, code, 'Ben')).me;
+  const micOf = (p: Person[]) => p.find((x) => x.id === ben)!.mic;
+
+  let on = peopleWhere(a, micOf);
+  b.emit('mic', true);
+  await on;
+  let hushed = next(b, 'hush');
+  let off = peopleWhere(a, (p) => !micOf(p));
+  await manage(a, { do: 'hush' });
+  await hushed;
+  await off;
+
+  on = peopleWhere(a, micOf);
+  b.emit('mic', true);
+  await on;
+  off = peopleWhere(a, (p) => !micOf(p));
+  await manage(a, { do: 'voice', voice: 'admin' });
+  await off;
+  b.emit('mic', true);
+  await wait(60);
+  let list = next(a, 'people');
+  await manage(a, { do: 'voice', voice: 'everyone' });
+  assert.equal(micOf(await list), false, 'asking while only the admin could talk did nothing');
+
+  // A running focus round closes everyone's mic but the admin's.
+  await manage(a, { do: 'open', on: true });
+  assert.ok((await b.emitWithAck('act', { do: 'timer', op: 'start' })).ok);
+  b.emit('mic', true);
+  a.emit('mic', true);
+  const p = await peopleWhere(a, (x) => x.find((y) => y.id !== ben)!.mic);
+  assert.equal(micOf(p), false);
+  await manage(a, { do: 'quietFocus', on: false });
+  b.emit('mic', true);
+  await peopleWhere(a, micOf);
+
+  hushed = next(b, 'hush');
+  await manage(a, { do: 'mute', id: ben });
+  await hushed;
+  b.emit('mic', true);
+  await wait(60);
+  assert.ok(failed(await manage(a, { do: 'voice', voice: 'loud' as never })));
+  list = next(a, 'people');
+  await manage(a, { do: 'quietFocus', on: true });
+  assert.equal(micOf(await list), false, 'a muted person cannot turn their mic on');
+});

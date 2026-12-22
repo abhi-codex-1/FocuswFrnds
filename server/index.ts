@@ -39,7 +39,7 @@ const app = express();
 app.disable('x-powered-by');
 const http = createServer(app);
 // destroyUpgrade: Vite's live reload shares this port, so leave its connections alone.
-const io: IO = new Server(http, { maxHttpBufferSize: 10_000, destroyUpgrade: false, ...(origins.length && { cors: { origin: origins } }) });
+const io: IO = new Server(http, { maxHttpBufferSize: 20_000, destroyUpgrade: false, ...(origins.length && { cors: { origin: origins } }) });
 const identify = supabase.url && supabase.key ? supabaseIdentity(supabase.url, supabase.key) : async () => null;
 attachRooms(io, identify);
 

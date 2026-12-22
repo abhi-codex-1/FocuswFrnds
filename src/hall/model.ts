@@ -219,6 +219,29 @@ function text(label: string, size: number, fg: string, disc: string): THREE.Spri
   return s;
 }
 
+/** The glow round someone's letter while they talk. One for everyone: only its sprites differ. */
+let talkRing: THREE.SpriteMaterial | null = null;
+function ringMaterial(): THREE.SpriteMaterial {
+  if (talkRing) return talkRing;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.shadowColor = '#ffb21f';
+  g.shadowBlur = 12;
+  g.strokeStyle = '#ffd36b';
+  g.lineWidth = 8;
+  for (const r of [44, 56]) {
+    g.globalAlpha = r === 44 ? 1 : 0.45;
+    g.beginPath();
+    g.arc(64, 64, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  talkRing = new THREE.SpriteMaterial({ map, depthTest: false, toneMapped: false });
+  return talkRing;
+}
+
 /** Someone sitting in the hall. */
 export interface Sitter { seat: Seat; name: string; mine: boolean }
 
@@ -244,7 +267,8 @@ export class HallModel {
   private readonly spots: THREE.SpotLight[] = [];
   private readonly screenLight = new THREE.PointLight('#ffffff', 0, 0, 1.3);
   private readonly curtains: THREE.Mesh[] = [];
-  private readonly sitters = new Map<Seat, Sitter & { marker: THREE.Sprite }>();
+  private readonly sitters = new Map<Seat, Sitter & { marker: THREE.Sprite; ring: THREE.Sprite }>();
+  private talking = new Set<Seat>();
   private readonly gold = new THREE.MeshStandardMaterial({ color: '#c99a48', metalness: 0.85, roughness: 0.34 });
   private readonly velvet = new THREE.MeshPhysicalMaterial({
     color: '#8f1c28', vertexColors: true, roughness: 0.82, sheen: 0.8, sheenRoughness: 0.4, sheenColor: '#d9545c', side: THREE.DoubleSide,
@@ -629,8 +653,8 @@ export class HallModel {
   }
 
   setSitters(list: Sitter[]): void {
-    for (const { marker } of this.sitters.values()) {
-      this.root.remove(marker);
+    for (const { marker, ring } of this.sitters.values()) {
+      this.root.remove(marker, ring);
       marker.material.map?.dispose();
       marker.material.dispose();
     }
@@ -638,9 +662,16 @@ export class HallModel {
     for (const s of list) {
       const marker = text([...s.name][0]?.toUpperCase() ?? '?', 1, '#14100f', s.mine ? '#f6c766' : '#7fe3c6');
       marker.renderOrder = 11; // over the section numbers
-      this.sitters.set(s.seat, { ...s, marker });
-      this.root.add(marker);
+      const ring = new THREE.Sprite(ringMaterial());
+      ring.renderOrder = 12;
+      this.sitters.set(s.seat, { ...s, marker, ring });
+      this.root.add(marker, ring);
     }
+  }
+
+  /** Seats of the people talking right now. */
+  setTalking(seats: Set<Seat>): void {
+    this.talking = seats;
   }
 
   paint(s: PaintState): void {
@@ -648,10 +679,13 @@ export class HallModel {
     // From outside, the line along the top of the walls would draw a box round the model.
     this.cove.visible = s.inside || s.mode === 'seat';
     const far = s.mode === 'orbit';
-    for (const { seat, mine, marker } of this.sitters.values()) {
+    for (const { seat, mine, marker, ring } of this.sitters.values()) {
       marker.visible = !(mine && s.mode === 'seat');
       marker.scale.setScalar(far ? 2 : s.mode === 'section' ? 0.8 : 0.55);
       marker.position.set(seat.x, seat.y + (far ? 2.6 : s.mode === 'section' ? 2.2 : 2), seat.z);
+      ring.visible = marker.visible && this.talking.has(seat);
+      ring.position.copy(marker.position);
+      ring.scale.setScalar(marker.scale.x * 1.9);
     }
     const c = new THREE.Color();
     const white = new THREE.Color('#fff'), dark = new THREE.Color('#1b151b'), gold = new THREE.Color('#ffc24d'), mint = new THREE.Color('#5fd6b4');
@@ -678,6 +712,7 @@ export class HallModel {
       m.map?.dispose();
       m.dispose();
     };
+    for (const { ring } of this.sitters.values()) this.root.remove(ring);
     this.root.traverse(drop);
     this.proxies.forEach(drop);
     this.chairs.fine?.dispose();

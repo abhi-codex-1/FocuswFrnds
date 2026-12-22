@@ -2,9 +2,9 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
 import {
   cleanCode, CODE_CHARS, CODE_LENGTH, LIMITS,
-  type Door, type Manage, type Message, type Person, type RoomState, type ToClient, type ToServer, type User,
+  type Door, type Manage, type Message, type Person, type RoomState, type Signal, type ToClient, type ToServer, type User,
 } from '../shared/protocol.ts';
-import { act, LIGHTS, newStage, type Stage } from '../shared/stage.ts';
+import { act, LIGHTS, newStage, silenced, VOICES, type Stage } from '../shared/stage.ts';
 import { parseSeat } from '../src/hall/layout.ts';
 import { cleanText, limiter } from './util.ts';
 
@@ -15,6 +15,8 @@ interface Member {
   seat: string | null;
   online: boolean;
   socket: string | null;
+  /** Their mic is sending. */
+  mic: boolean;
   away?: NodeJS.Timeout;
 }
 
@@ -50,6 +52,24 @@ type Line = Socket<ToServer, ToClient, None, SocketData>;
 const MAX_ROOMS = 1000;
 const REPLACED = 'You opened this room somewhere else.';
 
+/** A voice-link message rebuilt from its known parts, or null if it isn't one. `s` may be anything at all. */
+export function cleanSignal(s: unknown): Signal | null {
+  if (typeof s !== 'object' || s === null) return null;
+  const got = s as Record<string, unknown>;
+  if (got.kind === 'hello') return { kind: 'hello' };
+  if (got.kind === 'offer' || got.kind === 'answer') {
+    return typeof got.sdp === 'string' && got.sdp.length <= 12_000 ? { kind: got.kind, sdp: got.sdp } : null;
+  }
+  if (got.kind === 'ice' && typeof got.candidate === 'object' && got.candidate !== null) {
+    const c = got.candidate as Record<string, unknown>;
+    if (typeof c.candidate !== 'string' || c.candidate.length > 1000) return null;
+    const mid = typeof c.sdpMid === 'string' && c.sdpMid.length <= 32 ? c.sdpMid : null;
+    const line = Number.isInteger(c.sdpMLineIndex) && (c.sdpMLineIndex as number) >= 0 && (c.sdpMLineIndex as number) < 16 ? c.sdpMLineIndex as number : null;
+    return { kind: 'ice', candidate: { candidate: c.candidate, sdpMid: mid, sdpMLineIndex: line } };
+  }
+  return null;
+}
+
 /**
  * Rooms live in memory: they end when the server restarts, or a while after everyone has left.
  * `identify` turns a sign-in token into a person; nobody else gets a connection. It throws if it cannot tell.
@@ -63,8 +83,13 @@ export function attachRooms(
   const inside = new Map<string, { room: Room; me: Member }>();
   const atDoor = new Map<string, Room>();
 
-  const people = (r: Room): Person[] =>
-    [...r.members.values()].map(({ id, user, name, seat, online }) => ({ id, name, seat, online, muted: r.muted.has(user) }));
+  const people = (r: Room): Person[] => {
+    const now = Date.now();
+    return [...r.members.values()].map(({ id, user, name, seat, online, mic }) => {
+      const muted = r.muted.has(user);
+      return { id, name, seat, online, muted, mic: online && mic && !silenced(r.stage, id, muted, now) };
+    });
+  };
   const announce = (r: Room) => io.to(r.code).emit('people', people(r));
 
   const post = (r: Room, from: Message['from'], text: string) => {
@@ -171,10 +196,10 @@ export function attachRooms(
     if (me) {
       clearTimeout(me.away);
       const old = me.socket;
-      Object.assign(me, { online: true, socket: socket.id });
+      Object.assign(me, { online: true, socket: socket.id, mic: false });
       if (old !== socket.id) showOut(old, REPLACED);
     } else {
-      me = { id: randomUUID(), user: user.id, name: user.name, seat: null, online: true, socket: socket.id };
+      me = { id: randomUUID(), user: user.id, name: user.name, seat: null, online: true, socket: socket.id, mic: false };
       room.members.set(me.id, me);
       post(room, null, `${user.name} joined`);
     }
@@ -209,8 +234,10 @@ export function attachRooms(
       case 'open':
       case 'chat':
       case 'approval':
+      case 'quietFocus':
         if (typeof a.on !== 'boolean') return NO;
         setStage(r, { ...r.stage, [a.do]: a.on });
+        if (a.do === 'quietFocus') announce(r);
         // With the door open there is nothing left to wait for.
         if (a.do === 'approval' && !a.on) {
           for (const k of [...r.waiting.values()]) admit(r, k);
@@ -220,6 +247,19 @@ export function attachRooms(
       case 'lights':
         if (!LIGHTS.includes(a.lights)) return NO;
         setStage(r, { ...r.stage, lights: a.lights });
+        return null;
+      case 'voice':
+        if (!VOICES.includes(a.voice)) return NO;
+        setStage(r, { ...r.stage, voice: a.voice });
+        announce(r);
+        return null;
+      case 'hush':
+        for (const m of r.members.values()) {
+          if (m === me || !m.mic) continue;
+          m.mic = false;
+          if (m.socket) io.to(m.socket).emit('hush');
+        }
+        announce(r);
         return null;
       case 'end':
         end(r);
@@ -260,8 +300,11 @@ export function attachRooms(
           remove(r, m, `${m.name} was removed by the admin`);
           tellAdmin(r);
         } else {
-          if (a.do === 'mute') r.muted.add(m.user);
-          else r.muted.delete(m.user);
+          if (a.do === 'mute') {
+            r.muted.add(m.user);
+            m.mic = false;
+            if (m.socket) io.to(m.socket).emit('hush');
+          } else r.muted.delete(m.user);
           announce(r);
         }
         return null;
@@ -289,6 +332,9 @@ export function attachRooms(
     const maySit = limiter(30, 5_000);
     const mayAct = limiter(40, 10_000);
     const mayManage = limiter(60, 10_000);
+    const mayMic = limiter(40, 10_000);
+    // Each link trades a few dozen of these at the start, and someone may link with 19 others at once.
+    const maySignal = limiter(1500, 10_000);
     const OUTSIDE = { ok: false, error: 'You are not in a room.' } as const;
     const SLOW = { ok: false, error: 'Slow down a little.' } as const;
     const LATER = { ok: false, error: 'Too many tries. Wait a minute.' } as const;
@@ -384,6 +430,25 @@ export function attachRooms(
       done(problem ? { ok: false, error: problem } : { ok: true });
     });
 
+    socket.on('mic', (on) => {
+      const here = inside.get(socket.id);
+      if (!here || typeof on !== 'boolean' || !mayMic()) return;
+      const { room, me } = here;
+      const want = on && !silenced(room.stage, me.id, room.muted.has(user.id), Date.now());
+      if (me.mic === want) return;
+      me.mic = want;
+      announce(room);
+    });
+
+    socket.on('signal', (to, raw) => {
+      const here = inside.get(socket.id);
+      if (!here || typeof to !== 'string' || !maySignal()) return;
+      const them = here.room.members.get(to);
+      const s = cleanSignal(raw);
+      if (!them?.socket || them === here.me || !s) return;
+      io.to(them.socket).emit('signal', here.me.id, s);
+    });
+
     socket.on('time', (done) => {
       if (typeof done === 'function') done(Date.now());
     });
@@ -398,6 +463,7 @@ export function attachRooms(
       if (me.socket !== socket.id) return;
       me.online = false;
       me.socket = null;
+      me.mic = false;
       me.away = setTimeout(() => remove(room, me), graceMs).unref();
       announce(room);
     });

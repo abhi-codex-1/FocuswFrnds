@@ -16,6 +16,10 @@ export interface Video {
 export type Lights = 'auto' | 'up' | 'down';
 export const LIGHTS: Lights[] = ['auto', 'up', 'down'];
 
+/** Who may talk: everyone, only the admin, or nobody. */
+export type Voice = 'everyone' | 'admin' | 'off';
+export const VOICES: Voice[] = ['everyone', 'admin', 'off'];
+
 export interface Stage {
   show: Show;
   video: Video | null;
@@ -29,6 +33,9 @@ export interface Stage {
   /** New people wait until the admin lets them in. */
   approval: boolean;
   lights: Lights;
+  voice: Voice;
+  /** Mics close while a focus round is running, except the admin's. */
+  quietFocus: boolean;
 }
 
 export type Action =
@@ -43,7 +50,21 @@ const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 
 export const newStage = (host: string): Stage => ({
   show: 'idle', video: null, timer: newTimer({ focus: 25, rest: 5, rounds: 4 }), host, open: false, chat: true, approval: true, lights: 'auto',
+  voice: 'everyone', quietFocus: true,
 });
+
+/**
+ * Why this person can't talk right now, or null if they can. Browsers ask before sending their mic,
+ * and also refuse to play anyone this says no to, so the rules hold even against a changed page.
+ */
+export function silenced(s: Stage, person: string, muted: boolean, now: number): string | null {
+  const admin = s.host === person;
+  if (s.voice === 'off') return 'The admin turned mics off';
+  if (muted) return 'The admin muted you';
+  if (s.voice === 'admin' && !admin) return 'Only the admin can talk';
+  if (s.quietFocus && !admin && s.timer.phase === 'focus' && s.timer.endsAt !== null && now < s.timer.endsAt) return 'Mics are closed during focus';
+  return null;
+}
 
 /** Where the video should be right now, in seconds. */
 export const position = (v: Video, now: number): number =>
