@@ -1,0 +1,20 @@
+# Tells Render how to run the room server (it can serve the website too).
+# In Render: New > Blueprint, then pick this repository.
+services:
+  - type: web
+    name: focuswfrnds
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      # From Supabase: Project Settings > Data API, and API Keys. Render asks for both once.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      # The website's address on Vercel, such as https://focuswfrnds.vercel.app, so it may connect.
+      - key: CLIENT_ORIGIN
+        sync: false

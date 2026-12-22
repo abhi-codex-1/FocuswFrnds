@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f1e9" />
+    <!-- YouTube refuses to play embeds that arrive without a referrer. -->
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>FocuswFrnds</title>
+    <script>
+      try {
+        var t = localStorage.getItem('focus-theme');
+        document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+      } catch (e) {}
+    </script>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23a3202f'/><path d='M7 9h18v10H7zM9 23h3M15 23h3M21 23h3' fill='none' stroke='%23f3c469' stroke-width='2.5' stroke-linecap='round'/></svg>" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

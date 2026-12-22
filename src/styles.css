@@ -1,0 +1,70 @@
+@import 'tailwindcss';
+
+/* dark: utilities follow the theme picked on the page, not only the system's. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme {
+  --font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-display: 'Big Shoulders Variable', 'Arial Narrow', sans-serif;
+  --color-ink: #0c0a0d;
+  --color-panel: #171218;
+  --color-cream: #fbeedd;
+  --color-gold: #f6c766;
+  --color-velvet: #a3202f;
+  --color-mint: #7fe3c6;
+  /* Problems, on the page's background. */
+  --color-warn: #ffb59b;
+  /* Text on gold and mint, the same in both themes. */
+  --color-on-accent: #14100f;
+}
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-ink: #0c0a0d;
+  --color-panel: #171218;
+  --color-cream: #fbeedd;
+  --color-gold: #f6c766;
+  --color-mint: #7fe3c6;
+  --color-warn: #ffb59b;
+  --glow-a: rgba(95, 233, 255, 0.11);
+  --glow-b: rgba(163, 32, 47, 0.3);
+}
+
+/* Light: warm paper, dark ink, and a deeper gold that still reads as text. */
+[data-theme='light'] {
+  color-scheme: light;
+  --color-ink: #f6f1e9;
+  --color-panel: #ffffff;
+  --color-cream: #1e1619;
+  --color-gold: #b0700a;
+  --color-mint: #0f7d5f;
+  --color-warn: #b3360f;
+  --glow-a: rgba(10, 124, 148, 0.12);
+  --glow-b: rgba(176, 112, 10, 0.16);
+}
+
+[data-theme] {
+  color: var(--color-cream);
+}
+
+.landing-glow {
+  background:
+    radial-gradient(55% 50% at 76% 46%, var(--glow-a), transparent 70%),
+    radial-gradient(45% 45% at 8% 0%, var(--glow-b), transparent 70%);
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-cream);
+}
+
+button:not(:disabled),
+select:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
