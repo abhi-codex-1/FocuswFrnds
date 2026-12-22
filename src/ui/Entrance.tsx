@@ -61,7 +61,7 @@ function Entrance({ intro, problem, children }: { intro: ReactNode; problem?: st
   return (
     <section>
       <p className="text-xs font-bold tracking-[.25em] text-gold uppercase">Free · no download</p>
-      <h1 className="font-display mt-3 text-[2.6rem] leading-[.92] font-extrabold sm:text-7xl lg:text-[min(4.5rem,8.4vh)]">
+      <h1 className="font-display mt-3 text-[2.6rem] leading-[1.1] font-extrabold sm:text-7xl lg:text-[min(4.25rem,7.5vh)]">
         Study together in your own <span className="text-gold">cinema hall.</span>
       </h1>
       <p className="mt-4 max-w-md text-base text-cream/80 sm:text-lg">{intro}</p>
